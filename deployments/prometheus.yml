@@ -1,0 +1,23 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'vector'
+    static_configs:
+      - targets: ['localhost:9090']
+    metrics_path: '/metrics'
+
+  - job_name: 'vector-1'
+    static_configs:
+      - targets: ['vector-1:8080']
+    metrics_path: '/metrics'
+
+  - job_name: 'vector-2'
+    static_configs:
+      - targets: ['vector-2:8080']
+    metrics_path: '/metrics'
+
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']

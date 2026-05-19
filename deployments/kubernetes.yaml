@@ -1,0 +1,220 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vector
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vector-config
+  namespace: vector
+data:
+  environment: "production"
+  log_level: "info"
+  pubsub_type: "redis"
+  rate_limit_requests: "100"
+  max_connections: "10000"
+  event_log_enabled: "true"
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vector-headless
+  namespace: vector
+spec:
+  clusterIP: None
+  selector:
+    app: vector
+  ports:
+    - name: ws
+      port: 8080
+      targetPort: 8080
+    - name: grpc
+      port: 50051
+      targetPort: 50051
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vector-lb
+  namespace: vector
+spec:
+  type: LoadBalancer
+  selector:
+    app: vector
+  ports:
+    - name: ws
+      port: 80
+      targetPort: 8080
+    - name: metrics
+      port: 9090
+      targetPort: 9090
+
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vector
+  namespace: vector
+spec:
+  serviceName: vector-headless
+  replicas: 3
+  selector:
+    matchLabels:
+      app: vector
+  template:
+    metadata:
+      labels:
+        app: vector
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - vector
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: vector
+          image: yourusername/vector:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              name: ws
+            - containerPort: 50051
+              name: grpc
+            - containerPort: 9090
+              name: metrics
+          env:
+            - name: PORT
+              value: "8080"
+            - name: GRPC_PORT
+              value: "50051"
+            - name: NODE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: ENVIRONMENT
+              valueFrom:
+                configMapKeyRef:
+                  name: vector-config
+                  key: environment
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef:
+                  name: vector-config
+                  key: log_level
+            - name: PUBSUB_TYPE
+              valueFrom:
+                configMapKeyRef:
+                  name: vector-config
+                  key: pubsub_type
+            - name: REDIS_ADDR
+              value: redis:6379
+            - name: NATS_SERVERS
+              value: nats://nats:4222
+            - name: CLUSTER_SEEDS
+              value: vector-0.vector-headless.vector.svc.cluster.local:50051,vector-1.vector-headless.vector.svc.cluster.local:50051
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "2000m"
+              memory: "2Gi"
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: vector-hpa
+  namespace: vector
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: StatefulSet
+    name: vector
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+
+---
+apiVersion: v1
+kind: PodDisruptionBudget
+metadata:
+  name: vector-pdb
+  namespace: vector
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: vector
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vector
+  namespace: vector
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vector
+  namespace: vector
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vector
+  namespace: vector
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vector
+subjects:
+  - kind: ServiceAccount
+    name: vector
+    namespace: vector

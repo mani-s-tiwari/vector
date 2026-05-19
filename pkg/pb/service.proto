@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package pb;
+
+option go_package = "github.com/mani-s-tiwari/vector/pkg/pb";
+
+// NodeService handles inter-node communication
+service NodeService {
+  rpc SyncPresence(SyncPresenceRequest) returns (SyncPresenceResponse);
+  rpc SyncState(SyncStateRequest) returns (SyncStateResponse);
+  rpc GetRoomState(GetRoomStateRequest) returns (GetRoomStateResponse);
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  rpc TransferRoom(TransferRoomRequest) returns (TransferRoomResponse);
+}
+
+message SyncPresenceRequest {
+  string room_id = 1;
+  repeated PresenceInfo presence = 2;
+}
+
+message PresenceInfo {
+  string user_id = 1;
+  string status = 2;
+  int64 last_seen = 3;
+  map<string, string> metadata = 4;
+}
+
+message SyncPresenceResponse {
+  bool success = 1;
+  string error = 2;
+}
+
+message SyncStateRequest {
+  string room_id = 1;
+  uint64 version = 2;
+  bytes state = 3;
+}
+
+message SyncStateResponse {
+  bool success = 1;
+  string error = 2;
+  uint64 current_version = 3;
+}
+
+message GetRoomStateRequest {
+  string room_id = 1;
+}
+
+message GetRoomStateResponse {
+  bytes state = 1;
+  uint64 version = 2;
+  int64 timestamp = 3;
+}
+
+message HeartbeatRequest {
+  string node_id = 1;
+  string address = 2;
+  int32 port = 3;
+  int32 grpc_port = 4;
+  int32 current_connections = 5;
+  int32 max_connections = 6;
+}
+
+message HeartbeatResponse {
+  bool healthy = 1;
+  repeated NodeInfo cluster = 2;
+}
+
+message NodeInfo {
+  string node_id = 1;
+  string address = 2;
+  int32 port = 3;
+  int32 grpc_port = 4;
+  string status = 5;
+  int32 connections = 6;
+  int64 last_heartbeat = 7;
+}
+
+message TransferRoomRequest {
+  string room_id = 1;
+  bytes state = 2;
+  uint64 version = 3;
+}
+
+message TransferRoomResponse {
+  bool accepted = 1;
+  string error = 2;
+}
